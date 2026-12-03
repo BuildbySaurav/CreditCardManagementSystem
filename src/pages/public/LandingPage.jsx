@@ -1,18 +1,35 @@
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import {
   ArrowRight,
   BarChart3,
   Bell,
   CheckCircle2,
-  CreditCard,
   FileCheck2,
   Lock,
   ShieldCheck,
 } from 'lucide-react';
 import PublicNavbar from '../../components/layout/PublicNavbar';
 import PublicFooter from '../../components/layout/PublicFooter';
+import { useAuth } from '../../contexts/AuthContext';
 
 export default function LandingPage() {
+  const { isAuthenticated, profile, profileLoading, isAdmin } = useAuth();
+  const hasAuthCallback =
+    typeof window !== 'undefined' &&
+    (window.location.search.includes('code=') || window.location.hash.includes('access_token='));
+  const hasAuthError =
+    typeof window !== 'undefined' &&
+    (window.location.search.includes('error_description=') ||
+      window.location.hash.includes('error_description='));
+
+  if (hasAuthError) {
+    return <Navigate to={`/login${window.location.search}${window.location.hash}`} replace />;
+  }
+
+  if (hasAuthCallback && isAuthenticated && !profileLoading && profile?.account_status === 'Active') {
+    return <Navigate to={isAdmin ? '/admin/dashboard' : '/customer/dashboard'} replace />;
+  }
+
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       <PublicNavbar />

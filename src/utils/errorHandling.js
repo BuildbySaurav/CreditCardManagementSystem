@@ -10,7 +10,13 @@ export function getFriendlyErrorMessage(error, fallback = 'An unexpected error o
     return 'Invalid email address or password. Please verify your credentials.';
   }
   if (lower.includes('email not confirmed')) {
-    return 'Please verify your email address before signing in.';
+    return 'Please verify your email address from your inbox before signing in.';
+  }
+  if (lower.includes('rate limit') || lower.includes('too many requests') || lower.includes('over_email_send')) {
+    return 'Too many email requests were sent recently. Please wait a minute and try again.';
+  }
+  if (lower.includes('email address') && lower.includes('invalid')) {
+    return 'Please enter a valid email address.';
   }
   if (lower.includes('user already registered') || lower.includes('duplicate key')) {
     return 'An account or record with these details already exists.';

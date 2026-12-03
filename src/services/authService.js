@@ -3,10 +3,12 @@ import { getFriendlyErrorMessage } from '../utils/errorHandling';
 
 export async function registerCustomer({ fullName, email, phone, password }) {
   assertSupabaseConfigured();
+  const emailRedirectTo = `${window.location.origin}/login`;
   const { data, error } = await supabase.auth.signUp({
     email: email.trim().toLowerCase(),
     password,
     options: {
+      emailRedirectTo,
       data: {
         full_name: fullName.trim(),
         phone: phone.trim(),
@@ -24,6 +26,21 @@ export async function registerCustomer({ fullName, email, phone, password }) {
   }
 
   return data;
+}
+
+export async function resendConfirmationEmail(email) {
+  assertSupabaseConfigured();
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email: email.trim().toLowerCase(),
+    options: {
+      emailRedirectTo: `${window.location.origin}/login`,
+    },
+  });
+
+  if (error) {
+    throw new Error(getFriendlyErrorMessage(error, 'Unable to resend confirmation email.'));
+  }
 }
 
 export async function loginWithEmail({ email, password }) {

@@ -1,23 +1,52 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, LogIn } from 'lucide-react';
+import { Eye, EyeOff, LogIn, MailCheck } from 'lucide-react';
 import PublicNavbar from '../../components/layout/PublicNavbar';
 import ErrorAlert from '../../components/common/ErrorAlert';
 import { useAuth } from '../../contexts/AuthContext';
-import { fetchProfile, loginWithEmail, logoutUser } from '../../services/authService';
-import { validateLoginForm } from '../../utils/validation';
+import {
+  fetchProfile,
+  loginWithEmail,
+  logoutUser,
+  resendConfirmationEmail,
+} from '../../services/authService';
+import { validateEmail, validateLoginForm } from '../../utils/validation';
 
 const REMEMBER_EMAIL_KEY = 'ccms_remembered_email';
 
+function readAuthCallbackError() {
+  try {
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    return (
+      searchParams.get('error_description') ||
+      hashParams.get('error_description') ||
+      ''
+    );
+  } catch {
+    return '';
+  }
+}
+
 export default function LoginPage() {
-  const { isAuthenticated, profile, profileLoading, isAdmin, isConfigured, refreshProfile } = useAuth();
+  const {
+    isAuthenticated,
+    profile,
+    profileLoading,
+    isAdmin,
+    isConfigured,
+    completeAuthSession,
+  } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
   const [values, setValues] = useState({ email: '', password: '' });
   const [rememberMe, setRememberMe] = useState(false);
   const [errors, setErrors] = useState({});
-  const [serverError, setServerError] = useState('');
+  const [serverError, setServerError] = useState(() => readAuthCallbackError());
+  const [resendMsg, setResendMsg] = useState('');
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [resending, setResending] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
@@ -39,9 +68,29 @@ export default function LoginPage() {
     if (errors[name]) setErrors((prev) => ({ ...prev, [name]: '' }));
   };
 
+  const handleResendVerification = async () => {
+    setResendMsg('');
+    const emailErr = validateEmail(values.email);
+    if (emailErr) {
+      setServerError(emailErr);
+      return;
+    }
+    setResending(true);
+    try {
+      await resendConfirmationEmail(values.email);
+      setResendMsg('Verification email sent! Please check your Gmail inbox (and Spam folder).');
+    } catch (err) {
+      setServerError(err.message);
+    } finally {
+      setResending(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setServerError('');
+    setResendMsg('');
+    setNeedsVerification(false);
 
     const validationErrors = validateLoginForm(values);
     if (Object.keys(validationErrors).length > 0) {
@@ -50,7 +99,9 @@ export default function LoginPage() {
     }
 
     if (!isConfigured) {
-      setServerError('Supabase is not configured. Please add credentials in .env first.');
+      setServerError(
+        'Supabase environment variables are missing. Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env (local) or Vercel Project Settings.'
+      );
       return;
     }
 
@@ -66,11 +117,14 @@ export default function LoginPage() {
       const userProfile = await fetchProfile(authData.user.id);
       if (userProfile.account_status !== 'Active') {
         await logoutUser();
-        setServerError(`This account is currently ${userProfile.account_status}. Please contact an administrator.`);
+        setServerError(
+          `This account is currently ${userProfile.account_status}. Please contact an administrator.`
+        );
         return;
       }
 
-      await refreshProfile();
+      await completeAuthSession(authData.session, userProfile);
+
       const fallbackTarget = userProfile.role === 'admin' ? '/admin/dashboard' : '/customer/dashboard';
       const fromPath = location.state?.from;
       const safeTarget =
@@ -82,7 +136,11 @@ export default function LoginPage() {
 
       navigate(safeTarget, { replace: true });
     } catch (err) {
-      setServerError(err.message);
+      const msg = err.message || 'Sign in failed.';
+      setServerError(msg);
+      if (msg.toLowerCase().includes('verify your email')) {
+        setNeedsVerification(true);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -100,7 +158,29 @@ export default function LoginPage() {
             </p>
           </div>
 
+          {!isConfigured && (
+            <ErrorAlert
+              variant="warning"
+              message="Supabase is not configured in this build. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in Vercel Environment Variables and redeploy."
+            />
+          )}
+
           <ErrorAlert message={serverError} variant="error" />
+          <ErrorAlert message={resendMsg} variant="success" />
+
+          {needsVerification && (
+            <div style={{ marginBottom: 16 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleResendVerification}
+                disabled={resending}
+              >
+                <MailCheck size={15} />
+                {resending ? 'Sending Verification Email...' : 'Resend Verification Email'}
+              </button>
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} noValidate>
             <div className="form-group">

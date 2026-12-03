@@ -48,12 +48,36 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  const refreshProfile = useCallback(async () => {
-    if (user?.id) {
-      return loadUserProfile(user.id);
+  // Accepts optional overrideUserId so callers right after signIn/signUp never hit a stale closure
+  const refreshProfile = useCallback(
+    async (overrideUserId) => {
+      const targetUserId = overrideUserId || user?.id;
+      if (targetUserId) {
+        return loadUserProfile(targetUserId);
+      }
+      return null;
+    },
+    [user?.id, loadUserProfile]
+  );
+
+  // Synchronously apply authenticated session & profile before route navigation
+  const completeAuthSession = useCallback(async (nextSession, nextProfile) => {
+    const nextUser = nextSession?.user || null;
+    setSession(nextSession || null);
+    setUser(nextUser);
+    if (nextUser?.id && nextProfile) {
+      loadedUserIdRef.current = nextUser.id;
+      setProfile(nextProfile);
+      setAuthError('');
+      setProfileLoading(false);
+      try {
+        const count = await fetchUnreadNotificationCount(nextUser.id);
+        setUnreadCount(count);
+      } catch {
+        setUnreadCount(0);
+      }
     }
-    return null;
-  }, [user?.id, loadUserProfile]);
+  }, []);
 
   const refreshUnreadCount = useCallback(async () => {
     if (user?.id && supabase) {
@@ -106,16 +130,21 @@ export function AuthProvider({ children }) {
         return;
       }
 
-      // Avoid resetting/refetching profile on routine TOKEN_REFRESHED if already loaded for this user
-      if (event === 'TOKEN_REFRESHED' && loadedUserIdRef.current === nextUserId) {
+      // Skip duplicate profile reload when already loaded for this user (e.g. TOKEN_REFRESHED or completeAuthSession)
+      if (
+        (event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION' || event === 'SIGNED_IN') &&
+        loadedUserIdRef.current === nextUserId
+      ) {
+        setProfileLoading(false);
         return;
       }
 
-      // Mark profileLoading synchronously so ProtectedRoute/LoginPage wait cleanly for profile resolution
       setProfileLoading(true);
       setTimeout(() => {
-        if (mounted) {
+        if (mounted && loadedUserIdRef.current !== nextUserId) {
           loadUserProfile(nextUserId);
+        } else if (mounted) {
+          setProfileLoading(false);
         }
       }, 0);
     });
@@ -150,6 +179,7 @@ export function AuthProvider({ children }) {
     isAuthenticated: Boolean(session && user),
     isAdmin: profile?.role === 'admin' && profile?.account_status === 'Active',
     refreshProfile,
+    completeAuthSession,
     refreshUnreadCount,
     signOut,
   };

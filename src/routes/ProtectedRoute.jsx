@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import LoadingState from '../components/common/LoadingState';
@@ -15,6 +16,25 @@ export default function ProtectedRoute({ requiredRole, children }) {
     signOut,
   } = useAuth();
   const location = useLocation();
+
+  const canRenderDashboard =
+    !loading &&
+    !(isAuthenticated && profileLoading) &&
+    isConfigured &&
+    isAuthenticated &&
+    Boolean(profile) &&
+    profile.account_status === 'Active' &&
+    !(requiredRole === 'admin' && profile.role !== 'admin') &&
+    !(requiredRole === 'customer' && profile.role === 'admin');
+
+  useEffect(() => {
+    if (canRenderDashboard) {
+      console.info('[CCMS Auth] Dashboard redirect completed', {
+        path: location.pathname,
+        role: profile.role,
+      });
+    }
+  }, [canRenderDashboard, location.pathname, profile?.role]);
 
   if (loading || (isAuthenticated && profileLoading)) {
     return (

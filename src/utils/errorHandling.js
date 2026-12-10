@@ -45,6 +45,14 @@ export function getFriendlyErrorMessage(error, fallback = 'An unexpected error o
   if (lower.includes('already been finalized')) {
     return 'This application has already been finalized.';
   }
+  if (
+    lower.includes("failed to execute 'fetch'") ||
+    lower.includes('invalid http header') ||
+    lower.includes('invalid request url') ||
+    lower.includes('malformed request url')
+  ) {
+    return 'Unable to send the authentication request due to an invalid Supabase URL or header configuration. Verify VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY have no quotes, spaces, or line breaks.';
+  }
   if (lower.includes('failed to fetch') || lower.includes('network')) {
     return 'Unable to connect to the server. Please check your internet connection and Supabase configuration.';
   }

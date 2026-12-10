@@ -14,6 +14,7 @@ export function AuthProvider({ children }) {
   const [profileLoading, setProfileLoading] = useState(false);
   const [authError, setAuthError] = useState('');
   const loadedUserIdRef = useRef(null);
+  const inFlightProfileRef = useRef({ userId: null, promise: null });
 
   const loadUserProfile = useCallback(async (userId) => {
     if (!userId || !supabase) {
@@ -24,28 +25,47 @@ export function AuthProvider({ children }) {
       return null;
     }
 
-    setProfileLoading(true);
-    try {
-      const profileData = await fetchProfile(userId);
-      let count = 0;
-      try {
-        count = await fetchUnreadNotificationCount(userId);
-      } catch {
-        count = 0;
-      }
-      loadedUserIdRef.current = userId;
-      setProfile(profileData);
-      setUnreadCount(count);
-      setAuthError('');
-      return profileData;
-    } catch (err) {
-      loadedUserIdRef.current = null;
-      setProfile(null);
-      setAuthError(err.message || 'Unable to load account profile.');
-      return null;
-    } finally {
-      setProfileLoading(false);
+    if (inFlightProfileRef.current.userId === userId && inFlightProfileRef.current.promise) {
+      return inFlightProfileRef.current.promise;
     }
+
+    setProfileLoading(true);
+    const task = (async () => {
+      try {
+        const profileData = await fetchProfile(userId);
+        let count = 0;
+        try {
+          count = await fetchUnreadNotificationCount(userId);
+        } catch {
+          count = 0;
+        }
+        loadedUserIdRef.current = userId;
+        setProfile(profileData);
+        setUnreadCount(count);
+        setAuthError('');
+        console.info('[CCMS Auth] Role identified', {
+          userId,
+          role: profileData?.role || null,
+          accountStatus: profileData?.account_status || null,
+        });
+        return profileData;
+      } catch (err) {
+        if (loadedUserIdRef.current !== userId) {
+          loadedUserIdRef.current = null;
+          setProfile(null);
+          setAuthError(err.message || 'Unable to load account profile.');
+        }
+        return null;
+      } finally {
+        if (inFlightProfileRef.current.userId === userId) {
+          inFlightProfileRef.current = { userId: null, promise: null };
+        }
+        setProfileLoading(false);
+      }
+    })();
+
+    inFlightProfileRef.current = { userId, promise: task };
+    return task;
   }, []);
 
   // Accepts optional overrideUserId so callers right after signIn/signUp never hit a stale closure
@@ -67,9 +87,19 @@ export function AuthProvider({ children }) {
     setUser(nextUser);
     if (nextUser?.id && nextProfile) {
       loadedUserIdRef.current = nextUser.id;
+      inFlightProfileRef.current = { userId: null, promise: null };
       setProfile(nextProfile);
       setAuthError('');
       setProfileLoading(false);
+      console.info('[CCMS Auth] Session retrieved', {
+        userId: nextUser.id,
+        hasSession: Boolean(nextSession),
+      });
+      console.info('[CCMS Auth] Role identified', {
+        userId: nextUser.id,
+        role: nextProfile.role || null,
+        accountStatus: nextProfile.account_status || null,
+      });
       try {
         const count = await fetchUnreadNotificationCount(nextUser.id);
         setUnreadCount(count);

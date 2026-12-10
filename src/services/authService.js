@@ -45,14 +45,46 @@ export async function resendConfirmationEmail(email) {
 
 export async function loginWithEmail({ email, password }) {
   assertSupabaseConfigured();
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (!normalizedEmail || typeof password !== 'string' || !password.length) {
+    throw new Error('Email address and password are required.');
+  }
+
+  const emailDomain = normalizedEmail.includes('@') ? normalizedEmail.split('@')[1] : 'unknown';
+  console.info('[CCMS Auth] Login initiated', { emailDomain });
+
   const { data, error } = await supabase.auth.signInWithPassword({
-    email: email.trim().toLowerCase(),
+    email: normalizedEmail,
     password,
   });
 
+  console.info('[CCMS Auth] Supabase authentication response', {
+    hasUser: Boolean(data?.user?.id),
+    hasSession: Boolean(data?.session),
+    errorName: error?.name || null,
+    errorStatus: error?.status ?? null,
+    errorMessage: error?.message || null,
+  });
+
   if (error) {
+    console.error('[CCMS Auth] signInWithPassword error:', {
+      name: error.name,
+      status: error.status ?? null,
+      code: error.code || null,
+      message: error.message,
+    });
     throw new Error(getFriendlyErrorMessage(error, 'Sign in failed. Please check your credentials.'));
   }
+
+  if (!data?.user?.id || !data?.session) {
+    throw new Error('Authentication did not return an active user session. Please try again.');
+  }
+
+  console.info('[CCMS Auth] Session retrieved', {
+    userId: data.user.id,
+    hasSession: true,
+    expiresAt: data.session.expires_at ?? null,
+  });
 
   return data;
 }
@@ -101,6 +133,10 @@ export async function getActiveSession() {
 
 export async function fetchProfile(userId) {
   assertSupabaseConfigured();
+  if (!userId || typeof userId !== 'string') {
+    throw new Error('Authenticated user ID is missing.');
+  }
+
   const { data, error } = await supabase
     .from('profiles')
     .select('*')
@@ -108,6 +144,10 @@ export async function fetchProfile(userId) {
     .maybeSingle();
 
   if (error) {
+    console.error('[CCMS Auth] fetchProfile failed:', {
+      code: error.code || null,
+      message: error.message,
+    });
     throw new Error(getFriendlyErrorMessage(error, 'Unable to load user profile.'));
   }
 
@@ -115,6 +155,10 @@ export async function fetchProfile(userId) {
     // Self-heal missing profile rows for auth users created before triggers were applied
     const { data: ensured, error: ensureError } = await supabase.rpc('ensure_own_profile');
     if (ensureError || !ensured) {
+      console.error('[CCMS Auth] ensure_own_profile failed:', {
+        code: ensureError?.code || null,
+        message: ensureError?.message || null,
+      });
       throw new Error(
         getFriendlyErrorMessage(
           ensureError,
@@ -122,9 +166,19 @@ export async function fetchProfile(userId) {
         )
       );
     }
+    console.info('[CCMS Auth] Profile retrieved (self-healed)', {
+      userId: ensured.id,
+      role: ensured.role,
+      accountStatus: ensured.account_status,
+    });
     return ensured;
   }
 
+  console.info('[CCMS Auth] Profile retrieved', {
+    userId: data.id,
+    role: data.role,
+    accountStatus: data.account_status,
+  });
   return data;
 }
 

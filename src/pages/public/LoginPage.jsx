@@ -10,6 +10,7 @@ import {
   logoutUser,
   resendConfirmationEmail,
 } from '../../services/authService';
+import { supabaseConfigDiagnostics } from '../../services/supabaseClient';
 import { validateEmail, validateLoginForm } from '../../utils/validation';
 
 const REMEMBER_EMAIL_KEY = 'ccms_remembered_email';
@@ -100,14 +101,30 @@ export default function LoginPage() {
 
     if (!isConfigured) {
       setServerError(
-        'Supabase environment variables are missing. Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env (local) or Vercel Project Settings.'
+        supabaseConfigDiagnostics?.issue ||
+          'Supabase environment variables are missing. Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env (local) or Vercel Project Settings.'
       );
       return;
     }
 
     setSubmitting(true);
+    console.info('[CCMS Auth] Login initiated');
     try {
       const authData = await loginWithEmail(values);
+      console.info('[CCMS Auth] Supabase authentication response', {
+        hasUser: Boolean(authData?.user?.id),
+        hasSession: Boolean(authData?.session),
+      });
+
+      if (!authData?.user?.id || !authData?.session) {
+        throw new Error('Authentication did not return a valid session. Please try again.');
+      }
+
+      console.info('[CCMS Auth] Session retrieved', {
+        userId: authData.user.id,
+        hasSession: true,
+      });
+
       if (rememberMe) {
         localStorage.setItem(REMEMBER_EMAIL_KEY, values.email.trim());
       } else {
@@ -115,6 +132,11 @@ export default function LoginPage() {
       }
 
       const userProfile = await fetchProfile(authData.user.id);
+      console.info('[CCMS Auth] Profile retrieved', {
+        userId: userProfile?.id || authData.user.id,
+        accountStatus: userProfile?.account_status || null,
+      });
+
       if (userProfile.account_status !== 'Active') {
         await logoutUser();
         setServerError(
@@ -134,9 +156,16 @@ export default function LoginPage() {
           ? fromPath
           : fallbackTarget;
 
+      console.info('[CCMS Auth] Role identified', {
+        role: userProfile.role,
+        targetRoute: safeTarget,
+      });
+
       navigate(safeTarget, { replace: true });
+      console.info('[CCMS Auth] Dashboard redirect completed', { targetRoute: safeTarget });
     } catch (err) {
       const msg = err.message || 'Sign in failed.';
+      console.error('[CCMS Auth] Login flow failed:', { message: msg });
       setServerError(msg);
       if (msg.toLowerCase().includes('verify your email')) {
         setNeedsVerification(true);
